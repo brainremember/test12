@@ -1,0 +1,6 @@
+.env
+profile.json
+output/
+queue.json
+__pycache__/
+*.pyc

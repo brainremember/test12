@@ -1,0 +1,12 @@
+{
+  "account_name": "@my_account",
+  "niche": "퇴근 후 30분 자기계발 / 인스타 성장 루틴",
+  "target_audience": "인스타를 키우고 싶은 20~30대 직장인",
+  "tone": "친근한 반말 섞인 존댓말, 짧고 리듬감 있는 문장, 이모지 적당히",
+  "cta_keyword": "루틴",
+  "cta_offer": "체크리스트",
+  "brand_colors": ["#1E1B3A", "#8B5CF6", "#F472B6"],
+  "language": "ko",
+  "hashtag_count": 12,
+  "posting_times": ["12:00", "19:30"]
+}
