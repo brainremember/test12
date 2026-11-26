@@ -48,8 +48,9 @@ PLAN_SCHEMA = {
                     "time": {"type": "string", "description": "HH:MM"},
                     "topic": {"type": "string"},
                     "angle": {"type": "string", "description": "어떤 관점/형식으로 풀지"},
+                    "format": {"type": "string", "enum": ["carousel", "reel"]},
                 },
-                "required": ["day_offset", "time", "topic", "angle"],
+                "required": ["day_offset", "time", "topic", "angle", "format"],
                 "additionalProperties": False,
             },
         }
@@ -139,13 +140,88 @@ def generate_post(topic: str, profile: Profile, slide_count: int = 7, angle: str
     return Post(topic=topic, **data)
 
 
-def generate_plan(profile: Profile, days: int = 7, posts_per_day: int = 1, theme: str = "") -> list[dict]:
+def generate_plan(profile: Profile, days: int = 7, posts_per_day: int = 1, theme: str = "",
+                  formats: tuple[str, ...] = ("carousel", "reel")) -> list[dict]:
     times = ", ".join(profile.posting_times)
     prompt = (
         f"[계정 정보]\n{_profile_block(profile)}\n\n"
-        f"앞으로 {days}일 동안 하루 {posts_per_day}개씩 올릴 캐러셀 게시물 계획을 짜 주세요.\n"
+        f"앞으로 {days}일 동안 하루 {posts_per_day}개씩 올릴 게시물 계획을 짜 주세요.\n"
+        f"format은 {', '.join(formats)} 중에서 고르세요 "
+        "(reel=짧고 임팩트 있는 팁/공감, carousel=저장할 만한 정리·체크리스트).\n"
         f"day_offset은 1부터 {days}까지, 시간은 다음 중에서 고르세요: {times}.\n"
         "주제는 서로 겹치지 않게, 저장/공유를 부르는 정보형·공감형·체크리스트형을 섞어 주세요."
         + (f"\n이번 주 테마: {theme}" if theme else "")
     )
-    return _call_json(SYSTEM, prompt, PLAN_SCHEMA)["items"]
+    items = _call_json(SYSTEM, prompt, PLAN_SCHEMA)["items"]
+    for it in items:
+        if it["format"] not in formats:
+            it["format"] = formats[0]
+    return items
+
+
+# ---------------- 릴스 ----------------
+REEL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "hook": {"type": "string", "description": "0~2초 화면 자막. 스크롤을 멈추게 하는 한 문장"},
+        "scenes": {
+            "type": "array",
+            "description": "화면에 순서대로 나오는 자막 장면. 첫 장면=hook, 마지막=CTA",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "큰 자막 (20자 내외)"},
+                    "sub": {"type": "string", "description": "보조 설명 (없으면 빈 문자열)"},
+                    "seconds": {"type": "number", "description": "노출 시간(초), 1.5~4"},
+                    "narration": {"type": "string", "description": "직접 촬영 시 말할 대사"},
+                },
+                "required": ["text", "sub", "seconds", "narration"],
+                "additionalProperties": False,
+            },
+        },
+        "cta": {"type": "string"},
+        "caption": {"type": "string"},
+        "hashtags": {"type": "array", "items": {"type": "string"}},
+        "audio_name": {"type": "string", "description": "릴스 오디오 이름(원본 오디오 표시명), 짧게"},
+    },
+    "required": ["hook", "scenes", "cta", "caption", "hashtags", "audio_name"],
+    "additionalProperties": False,
+}
+
+REEL_SYSTEM = SYSTEM + """
+
+릴스 추가 원칙:
+- 첫 1~2초 안에 결론/궁금증을 던집니다(후킹). 장면당 한 메시지, 자막은 짧고 크게.
+- 전체 길이는 보통 12~30초. 마지막 장면은 댓글/저장/팔로우 CTA.
+- 영상이 이미 있는 경우에는 영상 설명을 바탕으로 캡션·해시태그를 쓰는 데 집중합니다."""
+
+
+@dataclass
+class Reel:
+    topic: str
+    hook: str
+    scenes: list[dict]
+    cta: str
+    caption: str
+    hashtags: list[str]
+    audio_name: str
+
+    def full_caption(self) -> str:
+        return Post.full_caption(self)  # type: ignore[arg-type]
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def generate_reel(topic: str, profile: Profile, scene_count: int = 6, angle: str = "",
+                  video_description: str = "") -> Reel:
+    prompt = (
+        f"[계정 정보]\n{_profile_block(profile)}\n\n[주제]\n{topic}\n"
+        + (f"[관점]\n{angle}\n" if angle else "")
+        + (f"[이미 촬영한 영상 설명]\n{video_description}\n" if video_description else "")
+        + f"\n릴스 장면은 {scene_count}개 내외로, 해시태그는 {profile.hashtag_count}개 만들어 주세요."
+    )
+    data = _call_json(REEL_SYSTEM, prompt, REEL_SCHEMA)
+    for sc in data["scenes"]:
+        sc["seconds"] = min(max(float(sc["seconds"]), 1.5), 5.0)
+    return Reel(topic=topic, **data)

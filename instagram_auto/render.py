@@ -64,15 +64,13 @@ def _hex(c: str) -> tuple[int, int, int]:
     return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
 
 
-def _background(colors: list[str]) -> Image.Image:
+def _background(colors: list[str], w: int = W, h: int = H) -> Image.Image:
     top, bottom = _hex(colors[0]), _hex(colors[1] if len(colors) > 1 else colors[0])
-    img = Image.new("RGB", (W, H), top)
-    px = img.load()
-    for y in range(H):
-        t = (y / H) ** 1.8 * 0.55
-        row = tuple(int(top[i] * (1 - t) + bottom[i] * t) for i in range(3))
-        for x in range(W):
-            px[x, y] = row
+    img = Image.new("RGB", (w, h), top)
+    d = ImageDraw.Draw(img)
+    for y in range(h):
+        t = (y / h) ** 1.8 * 0.55
+        d.line([(0, y), (w, y)], fill=tuple(int(top[i] * (1 - t) + bottom[i] * t) for i in range(3)))
     return img
 
 
@@ -121,6 +119,45 @@ def render_slides(slides: list[dict], profile: Profile, out_dir: Path) -> list[P
         d.text((PAD, H - 120), hint, font=_font(36), fill=accent)
 
         p = out_dir / f"slide_{i:02d}.jpg"
+        img.save(p, "JPEG", quality=92)
+        paths.append(p)
+    return paths
+
+
+# ---------------- 릴스(9:16) 프레임 ----------------
+RW, RH = 1080, 1920
+# 릴스 화면에서 하단(캡션·버튼)과 우측(좋아요 등) UI가 가리는 영역을 피한다
+SAFE_TOP, SAFE_BOTTOM, SAFE_RIGHT = 250, 420, 160
+
+
+def render_reel_frames(scenes: list[dict], profile: Profile, out_dir: Path) -> list[Path]:
+    """scene = {"text": 화면 자막, "sub": 보조 문구(선택)} → 1080x1920 JPG 프레임."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    colors = profile.brand_colors or ["#1E1B3A", "#8B5CF6", "#F472B6"]
+    accent = _hex(colors[2] if len(colors) > 2 else colors[-1])
+    bg = _background(colors, RW, RH)
+    paths: list[Path] = []
+    max_w = RW - PAD - SAFE_RIGHT
+
+    for i, sc in enumerate(scenes, start=1):
+        img = bg.copy()
+        d = ImageDraw.Draw(img)
+        d.text((PAD, SAFE_TOP - 100), profile.account_name, font=_font(38), fill=(220, 220, 235))
+
+        main_font = _font(104 if i == 1 else 84)
+        sub_font = _font(50)
+        m_lines = _wrap(d, sc.get("text", ""), main_font, max_w)
+        s_lines = _wrap(d, sc.get("sub", ""), sub_font, max_w) if sc.get("sub") else []
+        m_h = len(m_lines) * int(main_font.size * 1.25)
+        s_h = len(s_lines) * int(sub_font.size * 1.5) + (50 if s_lines else 0)
+        area_top, area_bottom = SAFE_TOP, RH - SAFE_BOTTOM
+        y = area_top + max(0, (area_bottom - area_top - m_h - s_h) // 2)
+
+        d.rectangle([PAD, y - 40, PAD + 140, y - 28], fill=accent)
+        y = _draw_block(d, m_lines, main_font, y, (255, 255, 255), 1.25) + 50
+        _draw_block(d, s_lines, sub_font, y, (230, 230, 242), 1.5)
+
+        p = out_dir / f"frame_{i:02d}.jpg"
         img.save(p, "JPEG", quality=92)
         paths.append(p)
     return paths
